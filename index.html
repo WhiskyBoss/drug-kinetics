@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>藥物代謝模擬 · 一室藥物動力學</title>
+<meta name="description" content="一室藥物動力學模型：調整劑量、半衰期、吸收速率、分布體積與給藥間隔，即時看濃度–時間曲線、Cmax、AUC、穩態與治療窗。">
+<style>
+:root{
+  --bg:#0b1020; --panel:#141b33; --panel2:#1a2342; --ink:#e8ecf8; --muted:#9aa7c7;
+  --line:#2a3560; --accent:#38d6c4; --warn:#ffb020; --danger:#ff5d73; --good:#4ade80;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+  background:radial-gradient(1100px 500px at 85% -10%,#0f3a3a 0,transparent 55%),var(--bg);color:var(--ink);line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding:16px 14px 40px}
+header{padding:22px 4px 8px}
+.badge{display:inline-block;background:#0b2e2a;color:#7bf0dd;border:1px solid #1c5c50;
+  padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:600}
+h1{margin:.35em 0 .15em;font-size:clamp(1.7rem,5vw,2.5rem);letter-spacing:.02em}
+.sub{color:var(--muted);margin:0;max-width:46em}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:16px 0}
+@media(min-width:720px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px}
+.stat .lab{font-size:.78rem;color:var(--muted)}
+.stat .val{font-size:1.4rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .unit{font-size:.78rem;color:var(--muted);font-weight:400}
+.grid{display:grid;gap:14px}
+@media(min-width:900px){.grid{grid-template-columns:1.55fr 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.card h2{margin:0 0 10px;font-size:1.05rem}
+.card h3{margin:14px 0 6px;font-size:.95rem}
+canvas#chart{width:100%;height:320px;display:block;background:#0d1330;border:1px solid var(--line);border-radius:12px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.82rem;color:var(--muted);margin:8px 2px 0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.seg{display:inline-flex;background:#0d1330;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:5px 14px;border-radius:999px;cursor:pointer;font:inherit;font-size:.88rem}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#03211c;font-weight:700}
+.ctl{margin:12px 0}
+.ctl label{display:flex;justify-content:space-between;font-size:.92rem;margin-bottom:2px}
+.ctl label output{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);height:30px;cursor:pointer}
+input[type=range]:disabled{opacity:.35;cursor:not-allowed}
+.hint{font-size:.8rem;color:var(--muted)}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:12px;
+  padding:10px 14px;font:inherit;cursor:pointer;min-height:44px}
+.btn:hover{border-color:var(--accent)}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.presets .btn{text-align:left;padding:9px 12px}
+.presets .btn small{display:block;color:var(--muted);font-size:.74rem}
+.presets .btn[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.eq{font-family:ui-monospace,Menlo,Consolas,monospace;background:#0d1330;border:1px solid var(--line);
+  border-radius:12px;padding:12px 14px;font-size:.86rem;overflow-x:auto;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--muted);font-weight:600}
+td.num{font-variant-numeric:tabular-nums;font-weight:700}
+footer{margin-top:22px;color:var(--muted);font-size:.82rem;border-top:1px solid var(--line);padding-top:14px}
+a{color:#8ab4ff}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <span class="badge">一室模型 · One-compartment PK</span>
+  <h1>💊 藥物代謝模擬</h1>
+  <p class="sub">藥物進入身體後，血中濃度如何隨時間上升、下降、累積到穩態？
+  調整劑量、半衰期、吸收速率與給藥間隔，即時看濃度–時間曲線如何穿越治療窗。
+  所有預設皆為<b>示意數值</b>，用來理解概念，<b>非用藥建議</b>。</p>
+</header>
+
+<div class="stats">
+  <div class="stat"><div class="lab">Cmax（最高濃度）</div><div class="val"><span id="statCmax">–</span> <span class="unit">mg/L</span></div></div>
+  <div class="stat"><div class="lab">Tmax（達峰時間）</div><div class="val"><span id="statTmax">–</span> <span class="unit">小時</span></div></div>
+  <div class="stat"><div class="lab">AUC（總暴露量，0→∞）</div><div class="val"><span id="statAuc">–</span> <span class="unit">mg·h/L</span></div></div>
+  <div class="stat"><div class="lab">穩態平均濃度 Css,avg</div><div class="val"><span id="statCss">–</span> <span class="unit">mg/L</span></div></div>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <div class="row">
+      <h2 style="margin:0">濃度–時間曲線</h2>
+      <div class="seg" role="group" aria-label="縱軸尺度">
+        <button data-scale="linear" aria-pressed="true">線性</button>
+        <button data-scale="log" aria-pressed="false">對數</button>
+      </div>
+    </div>
+    <canvas id="chart" width="960" height="420" aria-label="藥物濃度時間曲線" style="margin-top:10px"></canvas>
+    <div class="legend">
+      <span><span class="dot" style="background:rgba(74,222,128,.55)"></span>治療窗（示意）</span>
+      <span><span class="dot" style="background:rgba(255,93,115,.55)"></span>高於治療窗（中毒風險區）</span>
+      <span><span class="dot" style="background:rgba(255,176,32,.55)"></span>低於治療窗（可能無效區）</span>
+      <span>▼ 給藥時間點</span>
+    </div>
+    <table style="margin-top:12px">
+      <tr><th>指標</th><th>數值</th><th>說明</th></tr>
+      <tr><td>消除速率常數 ke</td><td class="num" id="mKe">–</td><td>ke = ln2 / 半衰期</td></tr>
+      <tr><td>清除率 CL</td><td class="num" id="mCl">–</td><td>CL = ke × Vd</td></tr>
+      <tr><td>累積比 R</td><td class="num" id="mAccum">–</td><td>1 / (1 − e<sup>−ke·τ</sup>)，間隔越短累積越多</td></tr>
+      <tr><td>穩態波峰 / 波谷</td><td class="num" id="mSs">–</td><td>長期重複給藥後的峰谷濃度</td></tr>
+      <tr><td>最後一劑前波谷</td><td class="num" id="mTrough">–</td><td>下一次給藥前的最低濃度</td></tr>
+      <tr><td>治療窗內時間比例</td><td class="num" id="mInWin">–</td><td>觀察期間內濃度落在窗內的比例</td></tr>
+      <tr><td>達穩態約需</td><td class="num" id="mSteady">–</td><td>約 4–5 個半衰期</td></tr>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>預設情境（示意數值）</h2>
+    <div class="presets" id="presetGrid"></div>
+    <p class="hint" id="presetNote" style="margin:8px 0 0"></p>
+
+    <h3>給藥途徑</h3>
+    <div class="seg" role="group" aria-label="給藥途徑">
+      <button data-route="oral" aria-pressed="true">口服（吸收）</button>
+      <button data-route="iv" aria-pressed="false">靜脈注射 IV bolus</button>
+    </div>
+
+    <div class="ctl"><label for="dose">劑量 <output id="doseOut"></output></label>
+      <input type="range" id="dose" min="10" max="2000" step="10"></div>
+    <div class="ctl"><label for="halfLife">半衰期 t½ <output id="halfLifeOut"></output></label>
+      <input type="range" id="halfLife" min="0.5" max="24" step="0.1"></div>
+    <div class="ctl"><label for="vd">分布體積 Vd <output id="vdOut"></output></label>
+      <input type="range" id="vd" min="5" max="150" step="1"></div>
+    <div class="ctl"><label for="cl">清除率 CL <output id="clOut"></output></label>
+      <input type="range" id="cl" min="0.5" max="60" step="0.1">
+      <div class="hint">CL 與半衰期連動：t½ = ln2 × Vd / CL。拖動任一滑桿，另一個會同步。</div></div>
+    <div class="ctl"><label for="ka">吸收速率 ka <output id="kaOut"></output></label>
+      <input type="range" id="ka" min="0.1" max="5" step="0.05">
+      <div class="hint">ka 越大吸收越快、Tmax 越早；IV 時不適用。</div></div>
+    <div class="ctl"><label for="interval">給藥間隔 τ <output id="intervalOut"></output></label>
+      <input type="range" id="interval" min="2" max="24" step="0.5"></div>
+    <div class="ctl"><label for="doses">給藥次數 <output id="dosesOut"></output></label>
+      <input type="range" id="doses" min="1" max="12" step="1"></div>
+    <div class="ctl"><label for="winLow">治療窗下限 <output id="winLowOut"></output></label>
+      <input type="range" id="winLow" min="0" max="50" step="0.5"></div>
+    <div class="ctl"><label for="winHigh">治療窗上限 <output id="winHighOut"></output></label>
+      <input type="range" id="winHigh" min="1" max="80" step="0.5"></div>
+  </section>
+</div>
+
+<section class="card" style="margin-top:14px">
+  <h2>模型方程式</h2>
+  <div class="eq">IV bolus： C(t) = (Dose / Vd) · e^(−ke·t)<br>
+口服（Bateman）： C(t) = F·Dose·ka / (Vd·(ka−ke)) · (e^(−ke·t) − e^(−ka·t))<br>
+重複給藥：各劑曲線平移後疊加（superposition）　·　ke = ln2 / t½　·　CL = ke · Vd<br>
+AUC(0→∞) = F · Dose / CL　·　Css,avg = F · Dose / (CL · τ)</div>
+  <p>一室模型把身體簡化成一個充分混合的「室」：藥物以一級動力學消除，
+  每經過一個半衰期濃度減半。口服還多一步吸收（速率 ka），所以濃度先升後降；
+  IV bolus 則瞬間達峰後指數衰減。重複給藥時，上一劑還沒排完下一劑就進來，
+  濃度逐步累積，約 4–5 個半衰期後達到穩態——進出平衡，峰谷重複。
+  治療窗是「有效又不中毒」的濃度範圍：太低可能無效，太高增加毒性風險；
+  窗越窄的藥物越需要精確劑量與監測。</p>
+</section>
+
+<footer>
+  <p><strong>免責聲明：</strong>本頁為教育用途的一室藥物動力學示範，所有藥物預設與治療窗皆為
+  示意數值，非醫療建議、非用藥建議，不能取代專業診斷與處方。
+  真實藥物動力學受年齡、肝腎功能、交互作用等多重因素影響；用藥問題請諮詢醫師或藥師。</p>
+</footer>
+</div>
+<script>
+"use strict";
+/* ============ One-compartment PK core (pure, testable) ============ */
+const LN2 = Math.LN2;
+
+/* Normalize params: accept halfLife or CL; derive ke, CL, halfLife consistently. */
+function normalize(p) {
+  const Vd = p.Vd;
+  let ke, halfLife, CL;
+  if (p.CL != null && p.halfLife == null) {
+    CL = p.CL; ke = CL / Vd; halfLife = LN2 / ke;
+  } else {
+    halfLife = p.halfLife; ke = LN2 / halfLife; CL = ke * Vd;
+  }
+  return {
+    dose: p.dose, Vd: Vd, ka: p.ka != null ? p.ka : 1,
+    interval: p.interval != null ? p.interval : 8,
+    doses: Math.max(1, Math.round(p.doses != null ? p.doses : 1)),
+    route: p.route === "iv" ? "iv" : "oral",
+    F: p.route === "iv" ? 1 : (p.F != null ? p.F : 1),
+    ke: ke, CL: CL, halfLife: halfLife,
+    winLow: p.winLow != null ? p.winLow : 0,
+    winHigh: p.winHigh != null ? p.winHigh : Infinity,
+  };
+}
+
+/* Concentration from a single dose given at t=0. */
+function singleDoseC(p, t) {
+  const q = p.ke != null ? p : normalize(p);
+  if (t < 0) return 0;
+  if (q.route === "iv") return (q.dose / q.Vd) * Math.exp(-q.ke * t);
+  const ka = q.ka, ke = q.ke;
+  if (Math.abs(ka - ke) < 1e-9) { // ka == ke limit of Bateman equation
+    return (q.F * q.dose * ka / q.Vd) * t * Math.exp(-ka * t);
+  }
+  return (q.F * q.dose * ka / (q.Vd * (ka - ke))) * (Math.exp(-ke * t) - Math.exp(-ka * t));
+}
+
+/* Total concentration at t: superposition of all doses. */
+function concentrationAt(p, t) {
+  const q = p.ke != null ? p : normalize(p);
+  let c = 0;
+  for (let i = 0; i < q.doses; i++) c += singleDoseC(q, t - i * q.interval);
+  return c;
+}
+/* Trough just before dose index k (0-based): only earlier doses contribute. */
+function troughBeforeDose(p, k) {
+  const q = p.ke != null ? p : normalize(p);
+  let c = 0;
+  for (let i = 0; i < k; i++) c += singleDoseC(q, k * q.interval - i * q.interval);
+  return c;
+}
+function defaultTMax(q) {
+  return (q.doses - 1) * q.interval + Math.max(4 * q.halfLife, q.interval * 1.5);
+}
+function curve(p, tMax, n) {
+  const q = p.ke != null ? p : normalize(p);
+  const T = tMax != null ? tMax : defaultTMax(q);
+  const N = n || 400;
+  const out = [];
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * T;
+    out.push({ t: t, c: concentrationAt(q, t) });
+  }
+  return out;
+}
+/* Analytic Tmax for a single oral dose; 0 for IV. */
+function tmaxSingle(p) {
+  const q = p.ke != null ? p : normalize(p);
+  if (q.route === "iv") return 0;
+  if (Math.abs(q.ka - q.ke) < 1e-9) return 1 / q.ka;
+  return Math.log(q.ka / q.ke) / (q.ka - q.ke);
+}
+/* Steady-state peak/trough over one interval after many doses (numeric, generic). */
+function steadyState(p) {
+  const q = normalize(Object.assign({}, p, { doses: 80 }));
+  const start = 79 * q.interval;
+  let peak = -Infinity, trough = Infinity, peakT = start;
+  const N = 400;
+  for (let i = 0; i <= N; i++) {
+    const t = start + (i / N) * q.interval;
+    const c = concentrationAt(q, t);
+    if (c > peak) { peak = c; peakT = t; }
+    if (c < trough) trough = c;
+  }
+  return { peak: peak, trough: trough, peakTimeInInterval: peakT - start };
+}
+function classify(c, winLow, winHigh) {
+  if (c > winHigh) return "toxic";
+  if (c < winLow) return "subtherapeutic";
+  return "therapeutic";
+}
+function metrics(p) {
+  const q = normalize(p);
+  const tMax = defaultTMax(q);
+  const N = 2000;
+  let cmax = -Infinity, tmax = 0, aucWindow = 0, inWin = 0, above = 0, below = 0;
+  let prev = concentrationAt(q, 0);
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * tMax;
+    const c = concentrationAt(q, t);
+    if (c > cmax) { cmax = c; tmax = t; }
+    if (i > 0) aucWindow += 0.5 * (prev + c) * (tMax / N);
+    prev = c;
+    const cls = classify(c, q.winLow, q.winHigh);
+    if (cls === "therapeutic") inWin++; else if (cls === "toxic") above++; else below++;
+  }
+  const ss = steadyState(q);
+  return {
+    ke: q.ke, CL: q.CL, halfLife: q.halfLife,
+    cmax: cmax, tmax: tmax, tMax: tMax,
+    aucInf: q.doses * q.F * q.dose / q.CL,      // analytic AUC 0..inf, all doses
+    aucWindow: aucWindow,                          // numeric AUC over displayed window
+    cssAvg: q.F * q.dose / (q.CL * q.interval),   // steady-state average
+    accumulation: 1 / (1 - Math.exp(-q.ke * q.interval)),
+    troughBeforeLast: q.doses > 1 ? troughBeforeDose(q, q.doses - 1) : 0,
+    steadyPeak: ss.peak, steadyTrough: ss.trough,
+    fracInWindow: inWin / (N + 1), fracAbove: above / (N + 1), fracBelow: below / (N + 1),
+    timeToSteady: 4.5 * q.halfLife,
+  };
+}
+
+const PRESETS = [
+  { id: "caffeine", name: "☕ 咖啡因", note: "示意：100 mg 口服、半衰期約 5 小時。實際因人而異（基因、懷孕、藥物交互作用都會影響）。",
+    params: { dose: 100, halfLife: 5, Vd: 42, ka: 2.5, interval: 8, doses: 3, route: "oral", F: 1, winLow: 1, winHigh: 10 } },
+  { id: "acetaminophen", name: "💊 乙醯胺酚（示意）", note: "示意：1000 mg 口服、半衰期約 2.5 小時、治療窗 10–20 mg/L 為教學示意，非用藥建議；過量傷肝，切勿依此服藥。",
+    params: { dose: 1000, halfLife: 2.5, Vd: 63, ka: 1.8, interval: 6, doses: 4, route: "oral", F: 0.9, winLow: 10, winHigh: 20 } },
+  { id: "antibiotic", name: "🦠 抗生素（示意）", note: "示意：口服抗生素半衰期短（約 1.2 小時），需規律間隔給藥維持濃度；數值為教學示意，非任何特定藥品處方。",
+    params: { dose: 500, halfLife: 1.2, Vd: 21, ka: 1.4, interval: 8, doses: 6, route: "oral", F: 0.85, winLow: 2, winHigh: 15 } },
+  { id: "iv-bolus", name: "💉 靜脈注射（示意）", note: "示意：IV bolus 瞬間達峰後指數衰減，沒有吸收相；半衰期 3 小時、每 8 小時一次。",
+    params: { dose: 500, halfLife: 3, Vd: 20, ka: 1, interval: 8, doses: 4, route: "iv", F: 1, winLow: 5, winHigh: 30 } },
+];
+</script>
+<script>
+"use strict";
+/* ============ State, rendering, DOM wiring ============ */
+const state = {
+  presetId: "caffeine", scale: "linear",
+  params: Object.assign({}, PRESETS[0].params),
+};
+const $ = id => document.getElementById(id);
+const canvas = $("chart");
+const ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+const fmt = (x, d) => (x == null || !isFinite(x)) ? "–" : x.toFixed(d != null ? d : 2);
+
+/* Draw concentration curve with therapeutic-window bands. ctx may be null (jsdom). */
+function render(c2d, w, h, params, scale) {
+  if (!c2d) return false;
+  const q = normalize(params || state.params);
+  const logScale = (scale || state.scale) === "log";
+  const m = metrics(q);
+  const padL = 52, padR = 14, padT = 16, padB = 34;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const yMaxLin = Math.max(m.cmax, q.winHigh) * 1.15;
+  const yMinLog = Math.max(0.01, Math.min(q.winLow > 0 ? q.winLow / 5 : 0.1, m.cmax / 1000));
+  const yOf = c => {
+    if (logScale) {
+      const lo = Math.log10(yMinLog), hi = Math.log10(yMaxLin);
+      const v = Math.log10(Math.max(c, yMinLog));
+      return padT + plotH - ((v - lo) / (hi - lo)) * plotH;
+    }
+    return padT + plotH - (c / yMaxLin) * plotH;
+  };
+  const xOf = t => padL + (t / m.tMax) * plotW;
+  c2d.fillStyle = "#0d1330"; c2d.fillRect(0, 0, w, h);
+  // bands: toxic (above window), therapeutic, subtherapeutic (below)
+  const yHigh = yOf(q.winHigh), yLow = yOf(q.winLow);
+  c2d.fillStyle = "rgba(255,93,115,0.13)"; c2d.fillRect(padL, padT, plotW, Math.max(0, yHigh - padT));
+  c2d.fillStyle = "rgba(74,222,128,0.15)"; c2d.fillRect(padL, yHigh, plotW, Math.max(0, yLow - yHigh));
+  c2d.fillStyle = "rgba(255,176,32,0.10)"; c2d.fillRect(padL, yLow, plotW, Math.max(0, padT + plotH - yLow));
+  c2d.font = "11px system-ui, sans-serif";
+  c2d.fillStyle = "rgba(255,143,160,0.9)"; c2d.fillText("中毒風險區", padL + 6, padT + 14);
+  c2d.fillStyle = "rgba(123,240,164,0.95)"; c2d.fillText("治療窗 " + q.winLow + "–" + q.winHigh + " mg/L（示意）", padL + 6, Math.min(yLow - 5, yHigh + 15));
+  c2d.fillStyle = "rgba(255,209,102,0.9)"; c2d.fillText("可能無效區", padL + 6, padT + plotH - 6);
+  // grid + axes labels
+  c2d.strokeStyle = "rgba(154,167,199,0.25)"; c2d.lineWidth = 1;
+  c2d.fillStyle = "#9aa7c7";
+  const xStep = m.tMax > 96 ? 24 : m.tMax > 48 ? 12 : m.tMax > 24 ? 6 : 2;
+  for (let t = 0; t <= m.tMax + 0.01; t += xStep) {
+    const x = xOf(t);
+    c2d.beginPath(); c2d.moveTo(x, padT); c2d.lineTo(x, padT + plotH); c2d.stroke();
+    c2d.fillText(t + "h", x - 8, h - 12);
+  }
+  const yTicks = logScale
+    ? [0.1, 1, 10, 100].filter(v => v >= yMinLog && v <= yMaxLin)
+    : [0, 0.25, 0.5, 0.75, 1].map(f => f * yMaxLin / 1.15);
+  yTicks.forEach(v => {
+    const y = yOf(v);
+    c2d.beginPath(); c2d.moveTo(padL, y); c2d.lineTo(padL + plotW, y); c2d.stroke();
+    c2d.fillText(fmt(v, v < 1 ? 2 : 0), 6, y + 4);
+  });
+  c2d.fillText("mg/L", 6, padT - 4);
+  // dose markers
+  c2d.fillStyle = "#ffb020";
+  for (let i = 0; i < q.doses; i++) {
+    const x = xOf(i * q.interval);
+    c2d.beginPath(); c2d.moveTo(x - 5, padT); c2d.lineTo(x + 5, padT); c2d.lineTo(x, padT + 8); c2d.closePath(); c2d.fill();
+  }
+  // curve
+  const pts = curve(q, m.tMax, 500);
+  c2d.strokeStyle = "#38d6c4"; c2d.lineWidth = 2.4;
+  c2d.beginPath();
+  pts.forEach((p, i) => {
+    const x = xOf(p.t), y = yOf(p.c);
+    if (i === 0) c2d.moveTo(x, y); else c2d.lineTo(x, y);
+  });
+  c2d.stroke();
+  // Cmax marker
+  c2d.fillStyle = "#e8ecf8";
+  c2d.beginPath(); c2d.arc(xOf(m.tmax), yOf(m.cmax), 4, 0, Math.PI * 2); c2d.fill();
+  c2d.fillText("Cmax " + fmt(m.cmax, 1), Math.min(xOf(m.tmax) + 8, w - 90), yOf(m.cmax) - 8);
+  return true;
+}
+
+function draw() {
+  if (!ctx || !canvas) return;
+  const w = canvas.clientWidth || canvas.width, h = canvas.clientHeight || canvas.height;
+  const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+  if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  render(ctx, w, h);
+}
+
+const SLIDERS = ["dose", "halfLife", "vd", "cl", "ka", "interval", "doses", "winLow", "winHigh"];
+function syncUI() {
+  const p = state.params, q = normalize(p), m = metrics(p);
+  $("dose").value = p.dose; $("doseOut").textContent = p.dose + " mg";
+  $("halfLife").value = p.halfLife; $("halfLifeOut").textContent = fmt(p.halfLife, 1) + " 小時";
+  $("vd").value = p.Vd; $("vdOut").textContent = p.Vd + " L";
+  $("cl").value = Math.min(60, Math.max(0.5, q.CL)); $("clOut").textContent = fmt(q.CL, 1) + " L/h";
+  $("ka").value = p.ka; $("kaOut").textContent = fmt(p.ka, 2) + " /h";
+  $("ka").disabled = p.route === "iv";
+  $("interval").value = p.interval; $("intervalOut").textContent = p.interval + " 小時";
+  $("doses").value = p.doses; $("dosesOut").textContent = p.doses + " 次";
+  $("winLow").value = p.winLow; $("winLowOut").textContent = p.winLow + " mg/L";
+  $("winHigh").value = p.winHigh; $("winHighOut").textContent = p.winHigh + " mg/L";
+  document.querySelectorAll("[data-route]").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.route === p.route ? "true" : "false"));
+  document.querySelectorAll("[data-scale]").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.scale === state.scale ? "true" : "false"));
+  document.querySelectorAll("[data-preset]").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.preset === state.presetId ? "true" : "false"));
+  $("statCmax").textContent = fmt(m.cmax, 1);
+  $("statTmax").textContent = fmt(m.tmax, 1);
+  $("statAuc").textContent = fmt(m.aucInf, 0);
+  $("statCss").textContent = fmt(m.cssAvg, 1);
+  $("mKe").textContent = fmt(m.ke, 3) + " /h";
+  $("mCl").textContent = fmt(m.CL, 1) + " L/h";
+  $("mAccum").textContent = fmt(m.accumulation, 2) + " ×";
+  $("mSs").textContent = fmt(m.steadyPeak, 1) + " / " + fmt(m.steadyTrough, 1) + " mg/L";
+  $("mTrough").textContent = p.doses > 1 ? fmt(m.troughBeforeLast, 1) + " mg/L" : "—（單次給藥）";
+  $("mInWin").textContent = fmt(m.fracInWindow * 100, 0) + " %";
+  $("mSteady").textContent = "約 " + fmt(m.timeToSteady, 0) + " 小時";
+  draw();
+  return m;
+}
+function setParams(patch) {
+  Object.assign(state.params, patch);
+  // keep window sane
+  if (state.params.winHigh <= state.params.winLow) state.params.winHigh = state.params.winLow + 1;
+  return syncUI();
+}
+function applyPreset(id) {
+  const preset = PRESETS.find(x => x.id === id);
+  if (!preset) return null;
+  state.presetId = id;
+  state.params = Object.assign({}, preset.params);
+  $("presetNote").textContent = preset.note;
+  syncUI();
+  return preset;
+}
+
+function buildPresets() {
+  const grid = $("presetGrid");
+  grid.innerHTML = "";
+  PRESETS.forEach(preset => {
+    const b = document.createElement("button");
+    b.className = "btn"; b.dataset.preset = preset.id;
+    b.setAttribute("aria-pressed", preset.id === state.presetId ? "true" : "false");
+    b.appendChild(document.createTextNode(preset.name));
+    const sm = document.createElement("small");
+    sm.textContent = preset.params.dose + " mg · t½ " + preset.params.halfLife + " h · " +
+      (preset.params.route === "iv" ? "IV" : "口服") + " · 示意數值";
+    b.appendChild(sm);
+    b.addEventListener("click", () => applyPreset(preset.id));
+    grid.appendChild(b);
+  });
+}
+
+SLIDERS.forEach(id => {
+  $(id).addEventListener("input", e => {
+    const v = parseFloat(e.target.value);
+    state.presetId = null;
+    if (id === "cl") { // CL drives half-life: t½ = ln2 * Vd / CL
+      setParams({ halfLife: Math.round((LN2 * state.params.Vd / v) * 10) / 10 });
+    } else if (id === "vd") {
+      setParams({ Vd: v });
+    } else if (id === "doses") {
+      setParams({ doses: Math.round(v) });
+    } else {
+      const patch = {}; patch[id] = v; setParams(patch);
+    }
+  });
+});
+document.querySelectorAll("[data-route]").forEach(b => {
+  b.addEventListener("click", () => { state.presetId = null; setParams({ route: b.dataset.route, F: b.dataset.route === "iv" ? 1 : state.params.F }); });
+});
+document.querySelectorAll("[data-scale]").forEach(b => {
+  b.addEventListener("click", () => { state.scale = b.dataset.scale; syncUI(); });
+});
+
+buildPresets();
+applyPreset(state.presetId);
+
+window.__app = {
+  normalize, singleDoseC, concentrationAt, troughBeforeDose, curve,
+  tmaxSingle, steadyState, classify, metrics, defaultTMax,
+  PRESETS, state, setParams, applyPreset, render, syncUI,
+};
+</script>
+</body>
+</html>
